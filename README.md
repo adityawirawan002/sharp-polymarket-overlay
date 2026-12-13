@@ -1,0 +1,40 @@
+# Sharp — Polymarket Whale & Cluster Overlay
+
+Live, zero-bloat Manifest V3 browser extension (dual-compatible **Firefox MV3** & **Chrome MV3**) that injects [Sharp](https://sharp.monis.dpdns.org) whale trade & multi-wallet cluster radar directly onto `polymarket.com` market pages.
+
+## Features
+- **Live Market Matching**: Automatically detects the active Polymarket market slug and title on `polymarket.com/event/*` (including Next.js SPA route transitions) and highlights matching whale/cluster activity.
+- **Non-Intrusive Dark Floating Pill**: Collapsible bottom-right `#0B0D10` / `#A3E635` badge showing live Whale Score (`0–100`), Side & Outcome, Notional USD, Wallets Converged, Signal Price, and Flags.
+- **Toolbar Popup**: Instant Top 5 Polymarket Sharp Signals + local Sharp Pro API Key management (`storage.local` only).
+- **Pro Tier Ready**: Enter a self-serve Sharp Pro key (`$5/7d` or `$15/mo` USDC from `https://sharp.monis.dpdns.org`) to switch from `/api/signals` to `/api/pro/signals` (up to 50 signals & unredacted wallets).
+- **Privacy & Security**: Minimal permissions (`storage` + `https://sharp.monis.dpdns.org/*` only). Zero analytics, zero tracking, zero `innerHTML`/`eval`, zero build dependencies.
+
+## Build, Pack & Test
+```bash
+# 1. Regenerate PNG icons (16/48/128)
+node scripts/generate-icons.mjs
+
+# 2. Package clean AMO-ready .zip
+node scripts/pack.mjs
+
+# 3. Run unit + live API + ZIP validation tests
+NODE_USE_ENV_PROXY=1 NODE_OPTIONS="--no-network-family-autoselection --dns-result-order=ipv4first" node --test test/extension.test.mjs
+```
+
+## Upload to Firefox Add-ons (AMO) — $0 & Zero KYC
+1. Create or sign in to a Mozilla account (email-only, **$0 fee, zero KYC**) at `https://addons.mozilla.org/developers/`.
+2. Click **Submit a New Add-on** -> choose **On this site** (public listing on AMO).
+3. Upload `dist/sharp-polymarket-overlay-firefox.zip`.
+4. When asked *"Does your add-on require source code review?"*, select **No** (100% unminified, human-readable pure JS/CSS/HTML).
+5. Fill in listing details:
+   - **Add-on ID**: `sharp-overlay@monis.dpdns.org` (already embedded in `manifest.json`)
+   - **Homepage / Support URL**: `https://sharp.monis.dpdns.org`
+   - **Categories**: Shopping / Finance / Feeds, News & Blogging
+   - **Data Collection**: None (`data_collection_permissions.required: ["none"]`)
+6. Submit for automated AMO signing & review.
+
+## Side-Load in Chrome / Brave / Edge (Unpacked MV3)
+1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
+2. Enable **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select this directory (`/home/kkali/Pictures/moni/work/passive/extensions/sharp-polymarket-overlay`).
+4. Visit any market on `https://polymarket.com` to see the live Sharp floating badge, or click the toolbar icon for Top 5 Signals and Pro Key settings.
