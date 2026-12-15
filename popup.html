@@ -14,6 +14,8 @@
       --lime: #a3e635;
       --lime-hover: #bef264;
       --sell: #fb7185;
+      --disputed: #f43f5e;
+      --proposed: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
@@ -183,6 +185,111 @@
       font-size: 12px;
     }
     .footer-cta:hover { background: var(--lime-hover); }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      padding: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active {
+      background: #1a212b;
+      color: var(--ink);
+      border-color: #2f3b4d;
+    }
+    .tab-count {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(163, 230, 53, 0.14);
+      color: var(--lime);
+    }
+    .tab-count.uma {
+      background: rgba(244, 63, 94, 0.18);
+      color: #fda4af;
+    }
+    .hidden { display: none !important; }
+    .uma-summary {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+    }
+    .uma-item {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      transition: border-color 140ms ease;
+    }
+    .uma-item.disputed { border-left: 3px solid var(--disputed); }
+    .uma-item.proposed { border-left: 3px solid var(--proposed); }
+    .uma-item:hover { border-color: var(--lime); }
+    .uma-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+    }
+    .uma-pill.disputed {
+      background: var(--disputed);
+      color: #ffffff;
+    }
+    .uma-pill.proposed {
+      background: var(--proposed);
+      color: #0b0d10;
+    }
+    .uma-tension {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .uma-cta {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      background: rgba(244, 63, 94, 0.12);
+      color: #fda4af;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .uma-cta:hover {
+      border-color: var(--disputed);
+      color: #ffffff;
+    }
   </style>
 </head>
 <body>
@@ -195,11 +302,31 @@
     <button id="refresh-btn" class="btn" type="button">Refresh</button>
   </header>
   <main>
-    <section>
+    <nav class="tabs" role="tablist" aria-label="Sharp Feed Tabs">
+      <button id="tab-whales" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-whales">
+        <span>Whales</span>
+        <span id="whales-count" class="tab-count">—</span>
+      </button>
+      <button id="tab-oraclewatch" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-oraclewatch">
+        <span>OracleWatch UMA</span>
+        <span id="uma-count" class="tab-count uma">—</span>
+      </button>
+    </nav>
+    <section id="panel-whales" role="tabpanel" aria-labelledby="tab-whales">
       <h2 class="section-title">Top 5 Polymarket Sharp Signals</h2>
       <div id="signals-list" class="signals-list">
         <div class="status">Loading live whale &amp; cluster signals...</div>
       </div>
+    </section>
+    <section id="panel-oraclewatch" class="hidden" role="tabpanel" aria-labelledby="tab-oraclewatch">
+      <h2 class="section-title">Active UMA Disputes &amp; 2h Challenge Windows</h2>
+      <div id="disputes-summary" class="uma-summary hidden"></div>
+      <div id="disputes-list" class="signals-list">
+        <div class="status">Loading live OracleWatch UMA disputes...</div>
+      </div>
+      <a id="oraclewatch-cta" class="uma-cta" href="https://sharp.monis.dpdns.org/#oraclewatch" target="_blank" rel="noopener noreferrer">
+        Open Live OracleWatch UMA Pro Alerts →
+      </a>
     </section>
     <section class="pro-box">
       <h2 class="section-title" style="margin:0">Sharp Pro API Key</h2>

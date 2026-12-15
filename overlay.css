@@ -268,3 +268,102 @@
 .sharp-hidden {
   display: none !important;
 }
+
+/* OracleWatch UMA Alert badge (high-contrast DISPUTED / PROPOSED 2h window) */
+.sharp-pill-uma-disputed {
+  border-color: #f43f5e;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(244, 63, 94, 0.4);
+}
+
+.sharp-pill-uma-proposed {
+  border-color: #f59e0b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(245, 158, 11, 0.4);
+}
+
+.sharp-dot-uma-disputed {
+  background: #fb7185;
+  box-shadow: 0 0 9px rgba(244, 63, 94, 0.9);
+}
+
+.sharp-dot-uma-proposed {
+  background: #fbbf24;
+  box-shadow: 0 0 9px rgba(245, 158, 11, 0.9);
+}
+
+.sharp-uma-alert {
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sharp-uma-disputed {
+  background: rgba(244, 63, 94, 0.13);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+}
+
+.sharp-uma-proposed {
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+}
+
+.sharp-uma-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sharp-uma-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.sharp-uma-disputed .sharp-uma-badge {
+  background: #f43f5e;
+  color: #ffffff;
+}
+
+.sharp-uma-proposed .sharp-uma-badge {
+  background: #f59e0b;
+  color: #0b0d10;
+}
+
+.sharp-uma-score {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #eef1f4;
+}
+
+.sharp-uma-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #d6dde7;
+}
+
+.sharp-uma-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sharp-uma-disputed .sharp-uma-link {
+  color: #fda4af !important;
+}
+
+.sharp-uma-proposed .sharp-uma-link {
+  color: #fcd34d !important;
+}
+
+.sharp-uma-link:hover {
+  text-decoration: underline;
+}

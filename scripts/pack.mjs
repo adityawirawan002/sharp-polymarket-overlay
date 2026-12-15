@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Pure Node zero-dependency deterministic ZIP packager for Firefox AMO & Chrome.
- * Outputs dist/sharp-polymarket-overlay-firefox.zip containing only runtime files.
+ * Outputs:
+ *   - dist/sharp-polymarket-overlay-firefox.zip (Firefox AMO MV3 with gecko settings)
+ *   - dist/sharp-polymarket-overlay-chrome.zip  (Chrome Web Store MV3 without Firefox-only keys)
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -11,7 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = join(root, "dist");
-const outZip = join(distDir, "sharp-polymarket-overlay-firefox.zip");
+const outFirefoxZip = join(distDir, "sharp-polymarket-overlay-firefox.zip");
+const outChromeZip = join(distDir, "sharp-polymarket-overlay-chrome.zip");
 
 const EXTENSION_FILES = [
   "manifest.json",
@@ -47,9 +50,9 @@ function buildZip(entries) {
   const centralParts = [];
   let offset = 0;
 
-  // Fixed DOS timestamp (2026-12-13 00:00:00) for reproducible builds
+  // Fixed DOS timestamp (2026-12-15 00:00:00) for reproducible builds
   const dosTime = 0x0000;
-  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 13;
+  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 15;
 
   for (const entry of entries) {
     const nameBuf = Buffer.from(entry.name, "utf8");
@@ -112,16 +115,41 @@ function buildZip(entries) {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-const entries = [];
+function buildChromeManifestBuffer(rawManifestBuf) {
+  const parsed = JSON.parse(rawManifestBuf.toString("utf8"));
+  const chromeManifest = structuredClone(parsed);
+  if (chromeManifest.background && Array.isArray(chromeManifest.background.scripts)) {
+    delete chromeManifest.background.scripts;
+  }
+  delete chromeManifest.browser_specific_settings;
+  return Buffer.from(JSON.stringify(chromeManifest, null, 2) + "\n", "utf8");
+}
+
+const firefoxEntries = [];
+const chromeEntries = [];
 for (const rel of EXTENSION_FILES) {
   const data = await readFile(join(root, rel));
-  entries.push({ name: rel, data });
+  if (rel === "manifest.json") {
+    // Validate JSON upfront
+    JSON.parse(data.toString("utf8"));
+    firefoxEntries.push({ name: rel, data });
+    chromeEntries.push({ name: rel, data: buildChromeManifestBuffer(data) });
+  } else {
+    firefoxEntries.push({ name: rel, data });
+    chromeEntries.push({ name: rel, data });
+  }
 }
 
 await mkdir(distDir, { recursive: true });
-const zipBuf = buildZip(entries);
-await writeFile(outZip, zipBuf);
-const sha256 = createHash("sha256").update(zipBuf).digest("hex");
-console.log(
-  `packed ${outZip}  ${zipBuf.length} B (${(zipBuf.length / 1024).toFixed(1)} KiB)  files=${entries.length}  sha256=${sha256}`
-);
+
+for (const target of [
+  { path: outFirefoxZip, entries: firefoxEntries },
+  { path: outChromeZip, entries: chromeEntries }
+]) {
+  const zipBuf = buildZip(target.entries);
+  await writeFile(target.path, zipBuf);
+  const sha256 = createHash("sha256").update(zipBuf).digest("hex");
+  console.log(
+    `packed ${target.path}  ${zipBuf.length} B (${(zipBuf.length / 1024).toFixed(1)} KiB)  files=${target.entries.length}  sha256=${sha256}`
+  );
+}

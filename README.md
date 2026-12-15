@@ -1,20 +1,21 @@
 # Sharp — Polymarket Whale & Cluster Overlay
 
-Live, zero-bloat Manifest V3 browser extension (dual-compatible **Firefox MV3** & **Chrome MV3**) that injects [Sharp](https://sharp.monis.dpdns.org) whale trade & multi-wallet cluster radar directly onto `polymarket.com` market pages.
+Live, zero-bloat Manifest V3 browser extension (dual-compatible **Firefox MV3** & **Chrome MV3**) that injects [Sharp](https://sharp.monis.dpdns.org) whale trade, multi-wallet cluster radar, and **Sharp v2.1 OracleWatch (UMA Optimistic Oracle Disputes & 2-Hour Challenge Windows)** directly onto `polymarket.com` market pages.
 
 ## Features
-- **Live Market Matching**: Automatically detects the active Polymarket market slug and title on `polymarket.com/event/*` (including Next.js SPA route transitions) and highlights matching whale/cluster activity.
-- **Non-Intrusive Dark Floating Pill**: Collapsible bottom-right `#0B0D10` / `#A3E635` badge showing live Whale Score (`0–100`), Side & Outcome, Notional USD, Wallets Converged, Signal Price, and Flags.
-- **Toolbar Popup**: Instant Top 5 Polymarket Sharp Signals + local Sharp Pro API Key management (`storage.local` only).
-- **Pro Tier Ready**: Enter a self-serve Sharp Pro key (`$5/7d` or `$15/mo` USDC from `https://sharp.monis.dpdns.org`) to switch from `/api/signals` to `/api/pro/signals` (up to 50 signals & unredacted wallets).
-- **Privacy & Security**: Minimal permissions (`storage` + `https://sharp.monis.dpdns.org/*` only). Zero analytics, zero tracking, zero `innerHTML`/`eval`, zero build dependencies.
+- **Live Market Matching**: Automatically detects the active Polymarket market slug and title on `polymarket.com/event/*` and `polymarket.com/market/*` (including Next.js SPA route transitions) and highlights matching whale/cluster activity.
+- **OracleWatch UMA Dispute & 2-Hour Challenge Alerts (v1.1.0)**: Fetches live `/api/disputes` (60s cache) and renders a high-contrast **OracleWatch UMA Alert badge** inside the floating overlay whenever the current market is actively `DISPUTED` or in a `PROPOSED` 2-hour challenge window — showing tension score (`0–100`), dispute/proposal counts, volume, challenge spread, and a 1-click link to `https://sharp.monis.dpdns.org/#oraclewatch`.
+- **Non-Intrusive Dark Floating Pill**: Collapsible bottom-right `#0B0D10` / `#A3E635` badge showing live Whale Score (`0–100`), Side & Outcome, Notional USD, Wallets Converged, Signal Price, Flags, and active UMA alert state even when collapsed.
+- **Toolbar Popup (`Whales` | `OracleWatch UMA`)**: Tabbed popup giving instant access to Top 5 Polymarket Whale Signals and active UMA Disputes & 2-Hour Challenge Windows even when not on `polymarket.com`, plus local Sharp Pro API Key management (`storage.local` only).
+- **Pro Tier Ready**: Enter a self-serve Sharp Pro key (`$5/7d` or `$15/mo` USDC from `https://sharp.monis.dpdns.org`) to unlock `/api/pro/signals` and full Pro `/api/disputes` feeds (up to 50 signals & disputes).
+- **Privacy & Security**: Minimal permissions (`storage` + `https://sharp.monis.dpdns.org/*` only). Zero analytics, zero tracking, zero `innerHTML`/`eval`, zero remote scripts/CSS, zero runtime dependencies.
 
 ## Build, Pack & Test
 ```bash
 # 1. Regenerate PNG icons (16/48/128)
 node scripts/generate-icons.mjs
 
-# 2. Package clean AMO-ready .zip
+# 2. Package clean Firefox AMO & Chrome MV3 .zip archives
 node scripts/pack.mjs
 
 # 3. Run unit + live API + ZIP validation tests
@@ -36,5 +37,5 @@ NODE_USE_ENV_PROXY=1 NODE_OPTIONS="--no-network-family-autoselection --dns-resul
 ## Side-Load in Chrome / Brave / Edge (Unpacked MV3)
 1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 2. Enable **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select this directory (`/home/kkali/Pictures/moni/work/passive/extensions/sharp-polymarket-overlay`).
-4. Visit any market on `https://polymarket.com` to see the live Sharp floating badge, or click the toolbar icon for Top 5 Signals and Pro Key settings.
+3. Click **Load unpacked** and select this directory (or distribute `dist/sharp-polymarket-overlay-chrome.zip` for Chrome Web Store).
+4. Visit any market on `https://polymarket.com` to see the live Sharp floating badge & OracleWatch UMA alerts, or click the toolbar icon for `Whales` / `OracleWatch UMA` tabs and Pro Key settings.

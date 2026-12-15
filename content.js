@@ -2,6 +2,7 @@
 
 (function initSharpContent(globalScope) {
   const SHARP_URL = "https://sharp.monis.dpdns.org";
+  const ORACLEWATCH_URL = SHARP_URL + "/#oraclewatch";
   const OVERLAY_ID = "sharp-polymarket-overlay";
 
   const STOP_WORDS = new Set([
@@ -72,11 +73,19 @@
     }
   }
 
+  function extractSlugFromUrl(urlStr) {
+    const raw = String(urlStr || "");
+    const match = raw.match(/\/(?:event|market)\/([^/?#]+)/i);
+    return match && match[1] ? normalizeSlug(decodeURIComponentSafe(match[1])) : "";
+  }
+
   function scoreSignalMatch(signal, context) {
     if (!signal || typeof signal !== "object") return 0;
     const pageSlug = normalizeSlug(context && context.slug);
     const pageTitle = String((context && context.title) || "");
-    const sigSlug = normalizeSlug(signal.slug || (signal.market && signal.market.slug) || "");
+    const sigSlug = normalizeSlug(
+      signal.slug || (signal.market && signal.market.slug) || extractSlugFromUrl(signal.url) || ""
+    );
     const sigQuestion = String(signal.question || (signal.market && signal.market.question) || "");
 
     if (pageSlug && sigSlug) {
@@ -148,6 +157,91 @@
     };
   }
 
+  function getDisputeStatus(item) {
+    if (!item || typeof item !== "object") return "";
+    const raw = String(item.status || item.umaResolutionStatus || "").trim().toLowerCase();
+    if (raw === "disputed") return "disputed";
+    if (raw === "proposed") return "proposed";
+    return "";
+  }
+
+  function getDisputeTensionScore(item) {
+    if (!item || typeof item !== "object") return 0;
+    const raw = item.tensionScore !== undefined && item.tensionScore !== null
+      ? Number(item.tensionScore)
+      : Number(item.disputeScore);
+    if (!Number.isFinite(raw)) return 0;
+    return Math.max(0, Math.min(100, Math.round(raw)));
+  }
+
+  function getDisputeVolumeUsd(item) {
+    if (!item || typeof item !== "object") return 0;
+    const raw = item.volumeUsd !== undefined && item.volumeUsd !== null
+      ? Number(item.volumeUsd)
+      : Number(item.volume);
+    return Number.isFinite(raw) ? raw : 0;
+  }
+
+  function getDisputeCounts(item) {
+    const history = Array.isArray(item && item.umaResolutionStatuses) ? item.umaResolutionStatuses : [];
+    let disputes = Number(item && item.disputeRounds);
+    if (!Number.isFinite(disputes)) {
+      disputes = history.filter((s) => String(s).toLowerCase() === "disputed").length;
+    }
+    let proposals = Number(item && item.proposalCount);
+    if (!Number.isFinite(proposals)) {
+      proposals = history.filter((s) => String(s).toLowerCase() === "proposed").length;
+    }
+    disputes = Math.max(0, Math.round(disputes));
+    proposals = Math.max(0, Math.round(proposals));
+    return { disputes, proposals };
+  }
+
+  function formatDisputeCounts(item) {
+    const counts = getDisputeCounts(item);
+    const dLabel = counts.disputes + (counts.disputes === 1 ? " dispute" : " disputes");
+    const pLabel = counts.proposals + (counts.proposals === 1 ? " proposal" : " proposals");
+    return dLabel + " · " + pLabel;
+  }
+
+  function matchDisputeToMarket(disputes, context) {
+    const list = Array.isArray(disputes) ? disputes : [];
+    const isMarketPage = Boolean(context && (context.isMarketPage || context.slug || context.title));
+    if (!list.length || !isMarketPage) {
+      return { matched: false, matchScore: 0, dispute: null, matches: [] };
+    }
+
+    const scored = list
+      .filter((item) => {
+        const st = getDisputeStatus(item);
+        return st === "disputed" || st === "proposed";
+      })
+      .map((item) => ({ dispute: item, matchScore: scoreSignalMatch(item, context) }))
+      .filter((entry) => entry.matchScore >= 0.42)
+      .sort((a, b) => {
+        if (Math.abs(b.matchScore - a.matchScore) > 0.08) {
+          return b.matchScore - a.matchScore;
+        }
+        const aDisp = getDisputeStatus(a.dispute) === "disputed" ? 1 : 0;
+        const bDisp = getDisputeStatus(b.dispute) === "disputed" ? 1 : 0;
+        if (bDisp !== aDisp) return bDisp - aDisp;
+        const scoreDiff = getDisputeTensionScore(b.dispute) - getDisputeTensionScore(a.dispute);
+        if (scoreDiff !== 0) return scoreDiff;
+        return getDisputeVolumeUsd(b.dispute) - getDisputeVolumeUsd(a.dispute);
+      });
+
+    if (!scored.length) {
+      return { matched: false, matchScore: 0, dispute: null, matches: [] };
+    }
+
+    return {
+      matched: true,
+      matchScore: scored[0].matchScore,
+      dispute: scored[0].dispute,
+      matches: scored.map((entry) => entry.dispute)
+    };
+  }
+
   function formatUsd(val) {
     const n = Number(val);
     if (!Number.isFinite(n)) return "$0";
@@ -180,19 +274,33 @@
 
     const match = state.match || { matched: false, signal: null };
     const sig = match.signal;
+    const disputeMatch = state.disputeMatch || { matched: false, dispute: null };
+    const activeDispute = disputeMatch.matched && disputeMatch.dispute ? disputeMatch.dispute : null;
+    const disputeStatus = activeDispute ? getDisputeStatus(activeDispute) : "";
+    const disputeTension = activeDispute ? getDisputeTensionScore(activeDispute) : 0;
     const score = sig ? Math.max(0, Math.min(100, Math.round(Number(sig.sharpScore) || 0))) : 0;
     const side = sig && sig.side ? String(sig.side).toUpperCase() : "WAIT";
     const collapsed = Boolean(state.collapsed);
 
     if (collapsed) {
-      const pill = el(doc, "button", "sharp-pill");
+      const pillClass = activeDispute
+        ? "sharp-pill sharp-pill-uma-" + disputeStatus
+        : "sharp-pill";
+      const pill = el(doc, "button", pillClass);
       pill.setAttribute("type", "button");
       pill.setAttribute("aria-label", "Expand Sharp Polymarket Overlay");
-      pill.appendChild(el(doc, "span", "sharp-dot"));
+      pill.appendChild(
+        el(doc, "span", activeDispute ? "sharp-dot sharp-dot-uma-" + disputeStatus : "sharp-dot")
+      );
       pill.appendChild(el(doc, "span", "sharp-brand", "SHARP"));
-      const summary = sig
-        ? (match.matched ? "MATCH " : "LIVE ") + score + "/100 · " + side
-        : (state.loading ? "LOADING..." : "RADAR");
+      let summary;
+      if (activeDispute) {
+        summary = (disputeStatus === "disputed" ? "UMA DISPUTED " : "UMA PROPOSED ") + disputeTension + "/100";
+      } else if (sig) {
+        summary = (match.matched ? "MATCH " : "LIVE ") + score + "/100 · " + side;
+      } else {
+        summary = state.loading ? "LOADING..." : "RADAR";
+      }
       pill.appendChild(el(doc, "span", "sharp-pill-score", summary));
       if (typeof state.onToggle === "function") {
         pill.addEventListener("click", state.onToggle);
@@ -231,6 +339,37 @@
     card.appendChild(header);
 
     const body = el(doc, "div", "sharp-body");
+
+    if (activeDispute && disputeStatus) {
+      const alertBox = el(doc, "div", "sharp-uma-alert sharp-uma-" + disputeStatus);
+      alertBox.setAttribute("role", "status");
+
+      const umaHead = el(doc, "div", "sharp-uma-head");
+      const statusText = disputeStatus === "disputed"
+        ? "DISPUTED · UMA ORACLEWATCH"
+        : "PROPOSED · 2H CHALLENGE WINDOW";
+      umaHead.appendChild(el(doc, "span", "sharp-uma-badge", statusText));
+      umaHead.appendChild(el(doc, "span", "sharp-uma-score", "TENSION " + disputeTension + "/100"));
+      alertBox.appendChild(umaHead);
+
+      const spreadVal = Number(activeDispute.challengeSpreadPct);
+      const metaParts = [
+        formatDisputeCounts(activeDispute),
+        "Vol " + formatUsd(getDisputeVolumeUsd(activeDispute))
+      ];
+      if (Number.isFinite(spreadVal)) {
+        metaParts.push("Spread " + spreadVal.toFixed(1) + "%");
+      }
+      alertBox.appendChild(el(doc, "div", "sharp-uma-meta", metaParts.join(" · ")));
+
+      const umaLink = el(doc, "a", "sharp-uma-link", "Open OracleWatch Live Pro Alerts →");
+      umaLink.setAttribute("href", ORACLEWATCH_URL);
+      umaLink.setAttribute("target", "_blank");
+      umaLink.setAttribute("rel", "noopener noreferrer");
+      alertBox.appendChild(umaLink);
+
+      body.appendChild(alertBox);
+    }
 
     if (state.loading && !sig) {
       body.appendChild(el(doc, "div", "sharp-note", "Loading live Sharp whale & cluster radar..."));
@@ -367,8 +506,10 @@
       proError: null,
       error: null,
       signals: [],
+      disputes: [],
       context: extractMarketContext(globalScope.location, document),
       match: { matched: false, signal: null },
+      disputeMatch: { matched: false, dispute: null, matches: [] },
       onToggle: () => {
         state.collapsed = !state.collapsed;
         renderOverlayContent(document, root, state);
@@ -379,21 +520,29 @@
     function recomputeAndRender() {
       state.context = extractMarketContext(globalScope.location, document);
       state.match = matchSignalsToMarket(state.signals, state.context);
+      state.disputeMatch = matchDisputeToMarket(state.disputes, state.context);
       renderOverlayContent(document, root, state);
     }
 
     async function loadSignals(forceRefresh) {
       state.loading = true;
       renderOverlayContent(document, root, state);
-      const res = await sendRuntimeMessage(ext, { type: "SHARP_GET_SIGNALS", forceRefresh: Boolean(forceRefresh) });
+      const refreshFlag = Boolean(forceRefresh);
+      const [sigRes, dispRes] = await Promise.all([
+        sendRuntimeMessage(ext, { type: "SHARP_GET_SIGNALS", forceRefresh: refreshFlag }),
+        sendRuntimeMessage(ext, { type: "SHARP_GET_DISPUTES", forceRefresh: refreshFlag })
+      ]);
       state.loading = false;
-      if (res && res.ok) {
-        state.signals = Array.isArray(res.signals) ? res.signals : [];
-        state.tier = res.tier || "free";
-        state.proError = res.proError || null;
+      if (sigRes && sigRes.ok) {
+        state.signals = Array.isArray(sigRes.signals) ? sigRes.signals : [];
+        state.tier = sigRes.tier || "free";
+        state.proError = sigRes.proError || null;
         state.error = null;
       } else {
-        state.error = (res && res.error) || "Unable to fetch Sharp feed";
+        state.error = (sigRes && sigRes.error) || "Unable to fetch Sharp feed";
+      }
+      if (dispRes && dispRes.ok) {
+        state.disputes = Array.isArray(dispRes.opportunities) ? dispRes.opportunities : [];
       }
       recomputeAndRender();
     }
@@ -418,11 +567,18 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       SHARP_URL,
+      ORACLEWATCH_URL,
       normalizeSlug,
       tokenize,
       extractMarketContext,
       scoreSignalMatch,
       matchSignalsToMarket,
+      getDisputeStatus,
+      getDisputeTensionScore,
+      getDisputeVolumeUsd,
+      getDisputeCounts,
+      formatDisputeCounts,
+      matchDisputeToMarket,
       formatUsd,
       formatFlagLabel,
       renderOverlayContent

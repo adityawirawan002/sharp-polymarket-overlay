@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { inflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -9,6 +10,7 @@ const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const contentApi = require(join(root, "content.js"));
 const bgApi = require(join(root, "background.js"));
+const popupApi = require(join(root, "popup.js"));
 
 // Minimal safe mock DOM for testing renderOverlayContent without external libs
 function createMockDocument() {
@@ -66,7 +68,12 @@ test("manifest.json is valid MV3 for Firefox AMO & Chrome with minimal permissio
   const manifest = JSON.parse(raw);
 
   assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, "1.1.0");
   assert.equal(manifest.browser_specific_settings?.gecko?.id, "sharp-overlay@monis.dpdns.org");
+  assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
+  assert.deepEqual(manifest.browser_specific_settings?.gecko?.data_collection_permissions, {
+    required: ["none"]
+  });
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://sharp.monis.dpdns.org/*"]);
   assert.equal(manifest.background?.service_worker, "background.js");
@@ -172,6 +179,12 @@ test("all extension scripts forbid innerHTML/eval and render untrusted strings s
     }
   }
 
+  // Ensure popup.html has no inline event handlers or remote scripts/stylesheets (MV3 CSP & AMO compliance)
+  const popupHtml = await readFile(join(root, "popup.html"), "utf8");
+  assert.ok(!/\son[a-z]+\s*=/i.test(popupHtml), "popup.html must not contain inline event handlers");
+  assert.ok(!/<script[^>]+src=["']https?:/i.test(popupHtml), "popup.html must not load remote scripts");
+  assert.ok(!/<link[^>]+href=["']https?:/i.test(popupHtml), "popup.html must not load remote stylesheets");
+
   const doc = createMockDocument();
   const rootEl = doc.createElement("div");
   const xssPayload = '<img src=x onerror="alert(1)">';
@@ -192,6 +205,19 @@ test("all extension scripts forbid innerHTML/eval and render untrusted strings s
         sharpScore: 78,
         flags: ["WALLET_CLUSTER", "<b>BAD</b>"]
       }
+    },
+    disputeMatch: {
+      matched: true,
+      dispute: {
+        slug: "test-xss",
+        question: xssPayload,
+        status: "disputed",
+        disputeScore: 85,
+        disputeRounds: 4,
+        proposalCount: 5,
+        volumeUsd: 1250000,
+        challengeSpreadPct: 3.2
+      }
     }
   });
 
@@ -204,6 +230,143 @@ test("all extension scripts forbid innerHTML/eval and render untrusted strings s
   const cta = allNodes.find((n) => n.tagName === "A" && n.className === "sharp-cta");
   assert.ok(cta, "must render Sharp Pro CTA link");
   assert.equal(cta.getAttribute("href"), "https://sharp.monis.dpdns.org");
+  const umaLink = allNodes.find((n) => n.tagName === "A" && n.className === "sharp-uma-link");
+  assert.ok(umaLink, "must render OracleWatch UMA CTA link");
+  assert.equal(umaLink.getAttribute("href"), "https://sharp.monis.dpdns.org/#oraclewatch");
+});
+
+// 3b. OracleWatch UMA dispute matching, overlay badge rendering, and popup rendering
+test("matchDisputeToMarket & OracleWatch UMA badge render DISPUTED and PROPOSED 2h windows cleanly", () => {
+  const disputes = [
+    {
+      id: "1144471",
+      slug: "will-satoshi-move-any-bitcoin-in-2026",
+      question: "Will Satoshi move any Bitcoin in 2026?",
+      status: "disputed",
+      disputeRounds: 15,
+      proposalCount: 15,
+      disputeScore: 85,
+      volumeUsd: 21996004.81,
+      challengeSpreadPct: 1.6
+    },
+    {
+      id: "2200001",
+      slug: "us-cpi-above-3-percent-december-2026",
+      question: "Will US CPI print above 3.0% for December 2026?",
+      status: "proposed",
+      disputeRounds: 0,
+      proposalCount: 1,
+      tensionScore: 71,
+      volumeUsd: 845000,
+      challengeSpreadPct: 8.4
+    },
+    {
+      id: "9999999",
+      slug: "already-resolved-market",
+      question: "Already resolved market?",
+      status: "resolved",
+      disputeScore: 90,
+      volumeUsd: 500000
+    }
+  ];
+
+  // Exact slug match on DISPUTED market
+  const dispMatch = contentApi.matchDisputeToMarket(disputes, {
+    isMarketPage: true,
+    slug: "will-satoshi-move-any-bitcoin-in-2026",
+    title: "Will Satoshi move any Bitcoin in 2026?"
+  });
+  assert.equal(dispMatch.matched, true);
+  assert.equal(dispMatch.matchScore, 1.0);
+  assert.equal(dispMatch.dispute.id, "1144471");
+
+  // Title overlap match on PROPOSED (2h challenge window) market
+  const propMatch = contentApi.matchDisputeToMarket(disputes, {
+    isMarketPage: true,
+    slug: "cpi-december-2026-release",
+    title: "Will US CPI print above 3.0% for December 2026?"
+  });
+  assert.equal(propMatch.matched, true);
+  assert.equal(propMatch.dispute.id, "2200001");
+
+  // Resolved market is ignored
+  const resolvedMatch = contentApi.matchDisputeToMarket(disputes, {
+    isMarketPage: true,
+    slug: "already-resolved-market",
+    title: "Already resolved market?"
+  });
+  assert.equal(resolvedMatch.matched, false);
+  assert.equal(resolvedMatch.dispute, null);
+
+  // Render expanded DISPUTED badge
+  const doc = createMockDocument();
+  const rootExpanded = doc.createElement("div");
+  contentApi.renderOverlayContent(doc, rootExpanded, {
+    collapsed: false,
+    loading: false,
+    tier: "free",
+    context: { isMarketPage: true, slug: "will-satoshi-move-any-bitcoin-in-2026" },
+    match: { matched: false, signal: null },
+    disputeMatch: dispMatch
+  });
+  const expTexts = collectText(rootExpanded);
+  assert.ok(expTexts.includes("DISPUTED · UMA ORACLEWATCH"));
+  assert.ok(expTexts.includes("TENSION 85/100"));
+  assert.ok(expTexts.some((t) => t.includes("15 disputes · 15 proposals") && t.includes("$22.00M")));
+
+  // Render collapsed pill with active UMA alert
+  const rootCollapsed = doc.createElement("div");
+  contentApi.renderOverlayContent(doc, rootCollapsed, {
+    collapsed: true,
+    loading: false,
+    tier: "free",
+    context: { isMarketPage: true, slug: "will-satoshi-move-any-bitcoin-in-2026" },
+    match: { matched: false, signal: null },
+    disputeMatch: dispMatch
+  });
+  const colTexts = collectText(rootCollapsed);
+  assert.ok(colTexts.includes("UMA DISPUTED 85/100"));
+
+  // Render expanded PROPOSED 2h window badge
+  const rootProposed = doc.createElement("div");
+  contentApi.renderOverlayContent(doc, rootProposed, {
+    collapsed: false,
+    loading: false,
+    tier: "free",
+    context: { isMarketPage: true, slug: "us-cpi-above-3-percent-december-2026" },
+    match: { matched: false, signal: null },
+    disputeMatch: propMatch
+  });
+  const propTexts = collectText(rootProposed);
+  assert.ok(propTexts.includes("PROPOSED · 2H CHALLENGE WINDOW"));
+  assert.ok(propTexts.includes("TENSION 71/100"));
+  assert.ok(propTexts.some((t) => t.includes("0 disputes · 1 proposal") && t.includes("$845.0K")));
+
+  // Render popup OracleWatch tab items safely with XSS payloads
+  const popupList = doc.createElement("div");
+  popupApi.renderDisputes(
+    popupList,
+    [
+      disputes[0],
+      Object.assign({}, disputes[1], {
+        slug: "javascript:alert(1)//us-cpi",
+        question: '<svg onload="alert(1)">CPI Test'
+      })
+    ],
+    doc
+  );
+  const popupNodes = collectNodes(popupList);
+  assert.equal(popupNodes.some((n) => n.tagName === "SVG" || n.tagName === "SCRIPT"), false);
+  const popupLinks = popupNodes.filter((n) => n.tagName === "A");
+  assert.equal(popupLinks.length, 2);
+  assert.ok(popupLinks[0].getAttribute("href").startsWith("https://polymarket.com/event/"));
+  assert.ok(popupLinks[1].getAttribute("href").startsWith("https://polymarket.com/event/"));
+  const popupTexts = collectText(popupList);
+  assert.ok(popupTexts.includes("DISPUTED"));
+  assert.ok(popupTexts.includes("PROPOSED · 2H"));
+  assert.ok(popupTexts.includes("TENSION 85/100"));
+  assert.ok(popupTexts.includes("TENSION 71/100"));
+  assert.ok(popupTexts.includes('<svg onload="alert(1)">CPI Test'));
 });
 
 // 4. Background 30s cache & stale-on-502 resilience unit test
@@ -246,6 +409,63 @@ test("background caches signals 30s and preserves stale cache if upstream blips 
   assert.equal(stale.signals[0].id, "live-1");
 });
 
+// 4b. Background 60s OracleWatch /api/disputes cache & stale-on-502 resilience unit test
+test("background caches /api/disputes for 60s and preserves stale cache if upstream blips 502", async () => {
+  assert.equal(bgApi.DISPUTES_URL, "https://sharp.monis.dpdns.org/api/disputes");
+  assert.equal(bgApi.DISPUTES_CACHE_TTL_MS, 60000);
+  bgApi.clearCache();
+  let calls = 0;
+  const mockFetch = async (url) => {
+    assert.equal(url, "https://sharp.monis.dpdns.org/api/disputes");
+    calls++;
+    if (calls === 1) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          tier: "free",
+          summary: { disputedCount: 49, proposedCount: 50, totalVolumeUsd: 44549859, available: 99 },
+          count: 1,
+          opportunities: [
+            {
+              id: "1144471",
+              slug: "will-satoshi-move-any-bitcoin-in-2026",
+              question: "Will Satoshi move any Bitcoin in 2026?",
+              status: "disputed",
+              disputeRounds: 15,
+              proposalCount: 15,
+              disputeScore: 85,
+              volumeUsd: 21996004.81
+            }
+          ]
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({ ok: false, error: { message: "OracleWatch upstream 502" } }),
+      { status: 502, headers: { "content-type": "application/json" } }
+    );
+  };
+
+  const first = await bgApi.fetchDisputesFromSharp({ forceRefresh: true, fetchImpl: mockFetch });
+  assert.equal(first.ok, true);
+  assert.equal(first.cached, false);
+  assert.equal(first.opportunities.length, 1);
+  assert.equal(first.summary.disputedCount, 49);
+  assert.equal(calls, 1);
+
+  const second = await bgApi.fetchDisputesFromSharp({ forceRefresh: false, fetchImpl: mockFetch });
+  assert.equal(second.ok, true);
+  assert.equal(second.cached, true);
+  assert.equal(calls, 1);
+
+  const stale = await bgApi.fetchDisputesFromSharp({ forceRefresh: true, fetchImpl: mockFetch });
+  assert.equal(stale.ok, true);
+  assert.equal(stale.cached, true);
+  assert.equal(stale.stale, true);
+  assert.equal(stale.opportunities[0].id, "1144471");
+});
+
 // 5. Live fetch against https://sharp.monis.dpdns.org/api/signals
 test("live fetch against https://sharp.monis.dpdns.org/api/signals succeeds and matches live market", async () => {
   bgApi.clearCache();
@@ -282,27 +502,74 @@ test("live fetch against https://sharp.monis.dpdns.org/api/signals succeeds and 
   assert.equal(match.signal.id, top.id);
 });
 
-// 6. Packaged Firefox AMO .zip archive validation
-test("dist/sharp-polymarket-overlay-firefox.zip exists, is valid ZIP, and contains only runtime files", async () => {
-  const zipBuf = await readFile(join(root, "dist/sharp-polymarket-overlay-firefox.zip"));
+// 5b. Live fetch against https://sharp.monis.dpdns.org/api/disputes
+test("live fetch against https://sharp.monis.dpdns.org/api/disputes matches OracleWatch schema and slug matching", async () => {
+  bgApi.clearCache();
+  let res = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    res = await bgApi.fetchDisputesFromSharp({ forceRefresh: true });
+    if (res.ok) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  assert.equal(res.ok, true, `Sharp /api/disputes fetch failed after retries: ${res.error || "unknown"}`);
+  assert.equal(res.cached, false);
+  assert.ok(Array.isArray(res.opportunities) && res.opportunities.length > 0, "live OracleWatch feed must return >=1 opportunity");
+
+  const top = res.opportunities[0];
+  const status = contentApi.getDisputeStatus(top);
+  assert.ok(status === "disputed" || status === "proposed", `unexpected status: ${top.status}`);
+  const tension = contentApi.getDisputeTensionScore(top);
+  assert.ok(tension >= 0 && tension <= 100);
+  assert.ok(typeof top.slug === "string" && top.slug.length > 0);
+  assert.ok(typeof top.question === "string" && top.question.length > 0);
+  assert.ok(contentApi.getDisputeVolumeUsd(top) >= 0);
+
+  // Immediate second call should hit 60s memory cache
+  const res2 = await bgApi.fetchDisputesFromSharp({ forceRefresh: false });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.cached, true);
+
+  // Matching against live top dispute slug should return direct match
+  const match = contentApi.matchDisputeToMarket(res.opportunities, {
+    isMarketPage: true,
+    slug: top.slug,
+    title: top.question
+  });
+  assert.equal(match.matched, true);
+  assert.equal(match.dispute.slug, top.slug);
+});
+
+// Helper to parse ZIP Central Directory + extract entry bytes
+function readZipEntries(zipBuf) {
   assert.ok(zipBuf.length > 1000, "zip must be non-empty");
   assert.equal(zipBuf.readUInt32LE(0), 0x04034b50, "must begin with ZIP local file header");
-
-  // Parse filenames from Central Directory entries
-  const names = [];
+  const entries = new Map();
   let pos = 0;
   while (pos < zipBuf.length - 4) {
     if (zipBuf.readUInt32LE(pos) === 0x02014b50) {
+      const method = zipBuf.readUInt16LE(pos + 10);
+      const compSize = zipBuf.readUInt32LE(pos + 20);
       const nameLen = zipBuf.readUInt16LE(pos + 28);
       const extraLen = zipBuf.readUInt16LE(pos + 30);
       const commentLen = zipBuf.readUInt16LE(pos + 32);
-      names.push(zipBuf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8"));
+      const localOffset = zipBuf.readUInt32LE(pos + 42);
+      const name = zipBuf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+      const localNameLen = zipBuf.readUInt16LE(localOffset + 26);
+      const localExtraLen = zipBuf.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+      const rawData = zipBuf.subarray(dataStart, dataStart + compSize);
+      const content = method === 8 ? inflateRawSync(rawData) : rawData;
+      entries.set(name, content);
       pos += 46 + nameLen + extraLen + commentLen;
     } else {
       pos++;
     }
   }
+  return entries;
+}
 
+// 6. Packaged Firefox AMO & Chrome MV3 .zip archive validation
+test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only runtime files, and have valid v1.1.0 manifests", async () => {
   const expected = [
     "manifest.json",
     "background.js",
@@ -314,5 +581,20 @@ test("dist/sharp-polymarket-overlay-firefox.zip exists, is valid ZIP, and contai
     "icons/icon-48.png",
     "icons/icon-128.png"
   ];
-  assert.deepEqual(names, expected);
+
+  const ffEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-firefox.zip")));
+  assert.deepEqual(Array.from(ffEntries.keys()), expected);
+  const ffManifest = JSON.parse(ffEntries.get("manifest.json").toString("utf8"));
+  assert.equal(ffManifest.version, "1.1.0");
+  assert.equal(ffManifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
+  assert.deepEqual(ffManifest.browser_specific_settings?.gecko?.data_collection_permissions, { required: ["none"] });
+  assert.deepEqual(ffManifest.background?.scripts, ["background.js"]);
+
+  const chromeEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-chrome.zip")));
+  assert.deepEqual(Array.from(chromeEntries.keys()), expected);
+  const chromeManifest = JSON.parse(chromeEntries.get("manifest.json").toString("utf8"));
+  assert.equal(chromeManifest.version, "1.1.0");
+  assert.equal(chromeManifest.background?.service_worker, "background.js");
+  assert.equal(chromeManifest.background?.scripts, undefined);
+  assert.equal(chromeManifest.browser_specific_settings, undefined);
 });

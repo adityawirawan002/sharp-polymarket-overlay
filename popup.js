@@ -2,6 +2,7 @@
 
 (function initSharpPopup(globalScope) {
   const ext = globalScope.browser || globalScope.chrome || null;
+  const ORACLEWATCH_URL = "https://sharp.monis.dpdns.org/#oraclewatch";
 
   function sendRuntimeMessage(msg) {
     return new Promise((resolve) => {
@@ -42,11 +43,54 @@
     }
   }
 
-  function renderSignals(container, signals) {
+  function getDisputeStatus(item) {
+    if (!item || typeof item !== "object") return "disputed";
+    const raw = String(item.status || item.umaResolutionStatus || "").trim().toLowerCase();
+    return raw === "proposed" ? "proposed" : "disputed";
+  }
+
+  function getDisputeTensionScore(item) {
+    if (!item || typeof item !== "object") return 0;
+    const raw = item.tensionScore !== undefined && item.tensionScore !== null
+      ? Number(item.tensionScore)
+      : Number(item.disputeScore);
+    if (!Number.isFinite(raw)) return 0;
+    return Math.max(0, Math.min(100, Math.round(raw)));
+  }
+
+  function getDisputeVolumeUsd(item) {
+    if (!item || typeof item !== "object") return 0;
+    const raw = item.volumeUsd !== undefined && item.volumeUsd !== null
+      ? Number(item.volumeUsd)
+      : Number(item.volume);
+    return Number.isFinite(raw) ? raw : 0;
+  }
+
+  function formatDisputeCounts(item) {
+    const history = Array.isArray(item && item.umaResolutionStatuses) ? item.umaResolutionStatuses : [];
+    let disputes = Number(item && item.disputeRounds);
+    if (!Number.isFinite(disputes)) {
+      disputes = history.filter((s) => String(s).toLowerCase() === "disputed").length;
+    }
+    let proposals = Number(item && item.proposalCount);
+    if (!Number.isFinite(proposals)) {
+      proposals = history.filter((s) => String(s).toLowerCase() === "proposed").length;
+    }
+    disputes = Math.max(0, Math.round(disputes));
+    proposals = Math.max(0, Math.round(proposals));
+    return (
+      disputes + (disputes === 1 ? " dispute" : " disputes") +
+      " · " +
+      proposals + (proposals === 1 ? " proposal" : " proposals")
+    );
+  }
+
+  function renderSignals(container, signals, doc) {
+    const d = doc || document;
     clearChildren(container);
     const top5 = (Array.isArray(signals) ? signals : []).slice(0, 5);
     if (!top5.length) {
-      const empty = document.createElement("div");
+      const empty = d.createElement("div");
       empty.className = "status";
       empty.textContent = "No active whale or cluster signals right now.";
       container.appendChild(empty);
@@ -55,34 +99,34 @@
 
     top5.forEach((sig) => {
       const slug = sig.slug || (sig.market && sig.market.slug) || "";
-      const item = document.createElement("a");
+      const item = d.createElement("a");
       item.className = "sig-item";
       item.setAttribute("href", safePolymarketUrl(slug));
       item.setAttribute("target", "_blank");
       item.setAttribute("rel", "noopener noreferrer");
 
-      const head = document.createElement("div");
+      const head = d.createElement("div");
       head.className = "sig-head";
 
-      const scoreSpan = document.createElement("span");
+      const scoreSpan = d.createElement("span");
       scoreSpan.className = "sig-score";
       scoreSpan.textContent = "SCORE " + Math.round(Number(sig.sharpScore) || 0) + "/100";
       head.appendChild(scoreSpan);
 
       const side = String(sig.side || "").toUpperCase();
-      const sideSpan = document.createElement("span");
+      const sideSpan = d.createElement("span");
       sideSpan.className = side === "BUY" ? "sig-buy" : "sig-sell";
       sideSpan.textContent = side + (sig.outcome ? " · " + String(sig.outcome) : "");
       head.appendChild(sideSpan);
       item.appendChild(head);
 
-      const q = document.createElement("p");
+      const q = d.createElement("p");
       q.className = "sig-q";
       q.textContent = String(sig.question || (sig.market && sig.market.question) || slug || "Polymarket Signal");
       item.appendChild(q);
 
       const wCount = Math.max(1, Number(sig.walletCount) || 1);
-      const meta = document.createElement("div");
+      const meta = d.createElement("div");
       meta.className = "sig-meta";
       meta.textContent =
         formatUsd(sig.notionalUsd) +
@@ -96,8 +140,74 @@
     });
   }
 
+  function renderDisputes(container, opportunities, doc) {
+    const d = doc || document;
+    clearChildren(container);
+    const top = (Array.isArray(opportunities) ? opportunities : []).slice(0, 6);
+    if (!top.length) {
+      const empty = d.createElement("div");
+      empty.className = "status";
+      empty.textContent = "No active UMA disputes or 2h challenge windows right now.";
+      container.appendChild(empty);
+      return;
+    }
+
+    top.forEach((opp) => {
+      const status = getDisputeStatus(opp);
+      const tension = getDisputeTensionScore(opp);
+      const slug = opp.slug || "";
+      const item = d.createElement("a");
+      item.className = "uma-item " + status;
+      item.setAttribute("href", safePolymarketUrl(slug));
+      item.setAttribute("target", "_blank");
+      item.setAttribute("rel", "noopener noreferrer");
+
+      const head = d.createElement("div");
+      head.className = "sig-head";
+
+      const badge = d.createElement("span");
+      badge.className = "uma-pill " + status;
+      badge.textContent = status === "disputed" ? "DISPUTED" : "PROPOSED · 2H";
+      head.appendChild(badge);
+
+      const tensionSpan = d.createElement("span");
+      tensionSpan.className = "uma-tension";
+      tensionSpan.textContent = "TENSION " + tension + "/100";
+      head.appendChild(tensionSpan);
+      item.appendChild(head);
+
+      const q = d.createElement("p");
+      q.className = "sig-q";
+      q.textContent = String(opp.question || slug || "Polymarket UMA Market");
+      item.appendChild(q);
+
+      const spreadVal = Number(opp.challengeSpreadPct);
+      const metaParts = [
+        formatUsd(getDisputeVolumeUsd(opp)) + " vol",
+        formatDisputeCounts(opp)
+      ];
+      if (Number.isFinite(spreadVal)) {
+        metaParts.push(spreadVal.toFixed(1) + "% spread");
+      }
+      const meta = d.createElement("div");
+      meta.className = "sig-meta";
+      meta.textContent = metaParts.join(" · ");
+      item.appendChild(meta);
+
+      container.appendChild(item);
+    });
+  }
+
   function init() {
     const listEl = document.getElementById("signals-list");
+    const disputesListEl = document.getElementById("disputes-list");
+    const disputesSummaryEl = document.getElementById("disputes-summary");
+    const whalesCountEl = document.getElementById("whales-count");
+    const umaCountEl = document.getElementById("uma-count");
+    const tabWhalesBtn = document.getElementById("tab-whales");
+    const tabUmaBtn = document.getElementById("tab-oraclewatch");
+    const panelWhales = document.getElementById("panel-whales");
+    const panelUma = document.getElementById("panel-oraclewatch");
     const tierEl = document.getElementById("tier-badge");
     const refreshBtn = document.getElementById("refresh-btn");
     const keyInput = document.getElementById("pro-key-input");
@@ -105,26 +215,87 @@
     const clearBtn = document.getElementById("clear-key-btn");
     const keyStatusEl = document.getElementById("key-status");
 
-    async function loadSignals(forceRefresh) {
-      if (refreshBtn) refreshBtn.disabled = true;
-      const res = await sendRuntimeMessage({ type: "SHARP_GET_SIGNALS", forceRefresh: Boolean(forceRefresh) });
-      if (refreshBtn) refreshBtn.disabled = false;
+    function setActiveTab(tabName) {
+      const isUma = tabName === "oraclewatch";
+      if (tabWhalesBtn) {
+        tabWhalesBtn.classList.toggle("active", !isUma);
+        tabWhalesBtn.setAttribute("aria-selected", isUma ? "false" : "true");
+      }
+      if (tabUmaBtn) {
+        tabUmaBtn.classList.toggle("active", isUma);
+        tabUmaBtn.setAttribute("aria-selected", isUma ? "true" : "false");
+      }
+      if (panelWhales) panelWhales.classList.toggle("hidden", isUma);
+      if (panelUma) panelUma.classList.toggle("hidden", !isUma);
+    }
+
+    if (tabWhalesBtn) {
+      tabWhalesBtn.addEventListener("click", () => setActiveTab("whales"));
+    }
+    if (tabUmaBtn) {
+      tabUmaBtn.addEventListener("click", () => setActiveTab("oraclewatch"));
+    }
+
+    function updateDisputesUi(res) {
       if (!res || !res.ok) {
+        if (disputesSummaryEl) disputesSummaryEl.classList.add("hidden");
+        if (disputesListEl) {
+          clearChildren(disputesListEl);
+          const err = document.createElement("div");
+          err.className = "status err";
+          err.textContent = (res && res.error) || "Failed to load OracleWatch UMA disputes.";
+          disputesListEl.appendChild(err);
+        }
+        return;
+      }
+      const list = Array.isArray(res.opportunities) ? res.opportunities : [];
+      const summary = res.summary || null;
+      if (umaCountEl) {
+        const totalAvailable = summary && Number.isFinite(Number(summary.available))
+          ? Number(summary.available)
+          : list.length;
+        umaCountEl.textContent = String(totalAvailable);
+      }
+      if (disputesSummaryEl) {
+        if (summary) {
+          const dCount = Number(summary.disputedCount) || 0;
+          const pCount = Number(summary.proposedCount) || 0;
+          const volStr = formatUsd(summary.totalVolumeUsd || 0);
+          disputesSummaryEl.textContent = dCount + " Disputed · " + pCount + " Proposed (2h) · " + volStr + " Vol";
+          disputesSummaryEl.classList.remove("hidden");
+        } else {
+          disputesSummaryEl.classList.add("hidden");
+        }
+      }
+      if (disputesListEl) renderDisputes(disputesListEl, list);
+    }
+
+    async function loadAll(forceRefresh) {
+      if (refreshBtn) refreshBtn.disabled = true;
+      const flag = Boolean(forceRefresh);
+      const [sigRes, dispRes] = await Promise.all([
+        sendRuntimeMessage({ type: "SHARP_GET_SIGNALS", forceRefresh: flag }),
+        sendRuntimeMessage({ type: "SHARP_GET_DISPUTES", forceRefresh: flag })
+      ]);
+      if (refreshBtn) refreshBtn.disabled = false;
+      if (!sigRes || !sigRes.ok) {
         if (listEl) {
           clearChildren(listEl);
           const err = document.createElement("div");
           err.className = "status err";
-          err.textContent = (res && res.error) || "Failed to load Sharp signals.";
+          err.textContent = (sigRes && sigRes.error) || "Failed to load Sharp signals.";
           listEl.appendChild(err);
         }
-        return;
+      } else {
+        if (tierEl) tierEl.textContent = sigRes.tier === "pro" ? "PRO" : "FREE";
+        if (whalesCountEl) whalesCountEl.textContent = String(Array.isArray(sigRes.signals) ? sigRes.signals.length : 0);
+        if (listEl) renderSignals(listEl, sigRes.signals);
+        if (sigRes.proError && keyStatusEl) {
+          keyStatusEl.className = "status err";
+          keyStatusEl.textContent = sigRes.proError;
+        }
       }
-      if (tierEl) tierEl.textContent = res.tier === "pro" ? "PRO" : "FREE";
-      if (listEl) renderSignals(listEl, res.signals);
-      if (res.proError && keyStatusEl) {
-        keyStatusEl.className = "status err";
-        keyStatusEl.textContent = res.proError;
-      }
+      updateDisputesUi(dispRes);
     }
 
     async function loadKeyStatus() {
@@ -136,7 +307,7 @@
     }
 
     if (refreshBtn) {
-      refreshBtn.addEventListener("click", () => loadSignals(true));
+      refreshBtn.addEventListener("click", () => loadAll(true));
     }
     if (saveBtn) {
       saveBtn.addEventListener("click", async () => {
@@ -151,7 +322,12 @@
         const res = await sendRuntimeMessage({ type: "SHARP_SET_PRO_KEY", key });
         if (keyInput) keyInput.value = "";
         if (tierEl) tierEl.textContent = res && res.tier === "pro" ? "PRO" : "FREE";
-        if (listEl && res && res.ok) renderSignals(listEl, res.signals);
+        if (listEl && res && res.ok) {
+          if (whalesCountEl) whalesCountEl.textContent = String(Array.isArray(res.signals) ? res.signals.length : 0);
+          renderSignals(listEl, res.signals);
+        }
+        const dispRes = await sendRuntimeMessage({ type: "SHARP_GET_DISPUTES", forceRefresh: true });
+        updateDisputesUi(dispRes);
         if (keyStatusEl) {
           if (res && res.proError) {
             keyStatusEl.className = "status err";
@@ -168,7 +344,12 @@
         const res = await sendRuntimeMessage({ type: "SHARP_SET_PRO_KEY", key: "" });
         if (keyInput) keyInput.value = "";
         if (tierEl) tierEl.textContent = "FREE";
-        if (listEl && res && res.ok) renderSignals(listEl, res.signals);
+        if (listEl && res && res.ok) {
+          if (whalesCountEl) whalesCountEl.textContent = String(Array.isArray(res.signals) ? res.signals.length : 0);
+          renderSignals(listEl, res.signals);
+        }
+        const dispRes = await sendRuntimeMessage({ type: "SHARP_GET_DISPUTES", forceRefresh: true });
+        updateDisputesUi(dispRes);
         if (keyStatusEl) {
           keyStatusEl.className = "status";
           keyStatusEl.textContent = "Pro key cleared. Showing free live feed.";
@@ -177,10 +358,22 @@
     }
 
     loadKeyStatus();
-    loadSignals(false);
+    loadAll(false);
   }
 
-  if (typeof document !== "undefined") {
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      ORACLEWATCH_URL,
+      formatUsd,
+      safePolymarketUrl,
+      getDisputeStatus,
+      getDisputeTensionScore,
+      getDisputeVolumeUsd,
+      formatDisputeCounts,
+      renderSignals,
+      renderDisputes
+    };
+  } else if (typeof document !== "undefined") {
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", init, { once: true });
     } else {

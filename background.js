@@ -4,12 +4,20 @@
   const API_BASE = "https://sharp.monis.dpdns.org";
   const FREE_SIGNALS_URL = API_BASE + "/api/signals";
   const PRO_SIGNALS_URL = API_BASE + "/api/pro/signals";
+  const DISPUTES_URL = API_BASE + "/api/disputes";
   const CACHE_TTL_MS = 30000;
+  const DISPUTES_CACHE_TTL_MS = 60000;
   const STORAGE_KEY = "sharpProKey";
 
   const ext = globalScope.browser || globalScope.chrome || null;
 
   let memoryCache = {
+    keyMarker: "",
+    expiresAt: 0,
+    payload: null
+  };
+
+  let disputesCache = {
     keyMarker: "",
     expiresAt: 0,
     payload: null
@@ -75,6 +83,24 @@
 
   function clearCache() {
     memoryCache = { keyMarker: "", expiresAt: 0, payload: null };
+    disputesCache = { keyMarker: "", expiresAt: 0, payload: null };
+  }
+
+  async function fetchWithRetry(fetchImpl, url, init) {
+    const first = await fetchImpl(url, init);
+    if (first.status === 502 || first.status === 503 || first.status === 504) {
+      await new Promise((r) => globalScope.setTimeout(r, 600));
+      return fetchImpl(url, init);
+    }
+    return first;
+  }
+
+  function extractDisputeOpportunities(data) {
+    if (!data || typeof data !== "object") return [];
+    if (Array.isArray(data.opportunities)) return data.opportunities;
+    if (Array.isArray(data.disputes)) return data.disputes;
+    if (Array.isArray(data.items)) return data.items;
+    return [];
   }
 
   async function fetchSignalsFromSharp({ forceRefresh = false, fetchImpl = globalScope.fetch } = {}) {
@@ -87,19 +113,10 @@
       return Object.assign({}, memoryCache.payload, { cached: true });
     }
 
-    async function fetchWithRetry(url, init) {
-      const first = await fetchImpl(url, init);
-      if (first.status === 502 || first.status === 503 || first.status === 504) {
-        await new Promise((r) => globalScope.setTimeout(r, 600));
-        return fetchImpl(url, init);
-      }
-      return first;
-    }
-
     let proError = null;
     if (proKey) {
       try {
-        const proRes = await fetchWithRetry(PRO_SIGNALS_URL, {
+        const proRes = await fetchWithRetry(fetchImpl, PRO_SIGNALS_URL, {
           method: "GET",
           headers: {
             "Accept": "application/json",
@@ -132,7 +149,7 @@
     }
 
     try {
-      const res = await fetchWithRetry(FREE_SIGNALS_URL, {
+      const res = await fetchWithRetry(fetchImpl, FREE_SIGNALS_URL, {
         method: "GET",
         headers: {
           "Accept": "application/json"
@@ -184,12 +201,121 @@
     }
   }
 
+  async function fetchDisputesFromSharp({ forceRefresh = false, fetchImpl = globalScope.fetch } = {}) {
+    const stored = await storageGet(STORAGE_KEY);
+    const proKey = String(stored && stored[STORAGE_KEY] ? stored[STORAGE_KEY] : "").trim();
+    const keyMarker = proKey ? "pro:" + proKey.slice(0, 16) + ":" + proKey.length : "free";
+    const now = Date.now();
+
+    if (!forceRefresh && disputesCache.payload && disputesCache.keyMarker === keyMarker && disputesCache.expiresAt > now) {
+      return Object.assign({}, disputesCache.payload, { cached: true });
+    }
+
+    let proError = null;
+    if (proKey) {
+      try {
+        const proRes = await fetchWithRetry(fetchImpl, DISPUTES_URL, {
+          method: "GET",
+          headers: {
+            "Accept": "application/json",
+            "Authorization": "Bearer " + proKey
+          }
+        });
+        if (proRes.ok) {
+          const data = await proRes.json();
+          const opportunities = extractDisputeOpportunities(data);
+          const normalized = {
+            ok: true,
+            tier: data.tier || "pro",
+            proConfigured: true,
+            proError: null,
+            cached: false,
+            fetchedAt: data.fetchedAt || data.updatedAt || new Date(now).toISOString(),
+            updatedAt: data.updatedAt || data.fetchedAt || new Date(now).toISOString(),
+            summary: data.summary || null,
+            count: Number.isFinite(Number(data.count)) ? Number(data.count) : opportunities.length,
+            opportunities: opportunities,
+            upgrade: data.upgrade || null
+          };
+          disputesCache = { keyMarker, expiresAt: now + DISPUTES_CACHE_TTL_MS, payload: normalized };
+          return normalized;
+        }
+        proError = proRes.status === 401 || proRes.status === 403
+          ? "Saved Pro key was rejected or expired. Showing free OracleWatch feed."
+          : "OracleWatch Pro feed returned HTTP " + proRes.status + ". Showing free feed.";
+      } catch {
+        proError = "Could not reach OracleWatch Pro feed. Falling back to free feed.";
+      }
+    }
+
+    try {
+      const res = await fetchWithRetry(fetchImpl, DISPUTES_URL, {
+        method: "GET",
+        headers: {
+          "Accept": "application/json"
+        }
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        const errMsg = (errJson && errJson.error && errJson.error.message) || ("Sharp OracleWatch API returned HTTP " + res.status);
+        if (disputesCache.payload && disputesCache.keyMarker === keyMarker) {
+          return Object.assign({}, disputesCache.payload, { cached: true, stale: true, proError });
+        }
+        return {
+          ok: false,
+          tier: "free",
+          proConfigured: Boolean(proKey),
+          proError,
+          upstreamStatus: res.status,
+          error: errMsg,
+          summary: null,
+          count: 0,
+          opportunities: []
+        };
+      }
+      const data = await res.json();
+      const opportunities = extractDisputeOpportunities(data);
+      const normalized = {
+        ok: true,
+        tier: data.tier || "free",
+        proConfigured: Boolean(proKey),
+        proError,
+        cached: false,
+        fetchedAt: data.fetchedAt || data.updatedAt || new Date(now).toISOString(),
+        updatedAt: data.updatedAt || data.fetchedAt || new Date(now).toISOString(),
+        summary: data.summary || null,
+        count: Number.isFinite(Number(data.count)) ? Number(data.count) : opportunities.length,
+        opportunities: opportunities,
+        upgrade: data.upgrade || null
+      };
+      disputesCache = { keyMarker, expiresAt: now + DISPUTES_CACHE_TTL_MS, payload: normalized };
+      return normalized;
+    } catch (err) {
+      if (disputesCache.payload && disputesCache.keyMarker === keyMarker) {
+        return Object.assign({}, disputesCache.payload, { cached: true, stale: true, proError });
+      }
+      return {
+        ok: false,
+        tier: "free",
+        proConfigured: Boolean(proKey),
+        proError,
+        error: (err && err.message) ? err.message : "Network error contacting Sharp OracleWatch API",
+        summary: null,
+        count: 0,
+        opportunities: []
+      };
+    }
+  }
+
   async function handleMessage(message) {
     if (!message || typeof message !== "object") {
       return { ok: false, error: "Invalid message" };
     }
     if (message.type === "SHARP_GET_SIGNALS") {
       return fetchSignalsFromSharp({ forceRefresh: Boolean(message.forceRefresh) });
+    }
+    if (message.type === "SHARP_GET_DISPUTES") {
+      return fetchDisputesFromSharp({ forceRefresh: Boolean(message.forceRefresh) });
     }
     if (message.type === "SHARP_SET_PRO_KEY") {
       const cleanKey = String(message.key || "").trim();
@@ -231,10 +357,13 @@
       API_BASE,
       FREE_SIGNALS_URL,
       PRO_SIGNALS_URL,
+      DISPUTES_URL,
       CACHE_TTL_MS,
+      DISPUTES_CACHE_TTL_MS,
       maskKey,
       clearCache,
       fetchSignalsFromSharp,
+      fetchDisputesFromSharp,
       handleMessage
     };
   }
