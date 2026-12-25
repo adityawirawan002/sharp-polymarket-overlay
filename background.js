@@ -5,8 +5,10 @@
   const FREE_SIGNALS_URL = API_BASE + "/api/signals";
   const PRO_SIGNALS_URL = API_BASE + "/api/pro/signals";
   const DISPUTES_URL = API_BASE + "/api/disputes";
+  const PERPS_URL = API_BASE + "/api/perps?limit=12&sort=apr";
   const CACHE_TTL_MS = 30000;
   const DISPUTES_CACHE_TTL_MS = 60000;
+  const PERPS_CACHE_TTL_MS = 60000;
   const STORAGE_KEY = "sharpProKey";
 
   const ext = globalScope.browser || globalScope.chrome || null;
@@ -19,6 +21,11 @@
 
   let disputesCache = {
     keyMarker: "",
+    expiresAt: 0,
+    payload: null
+  };
+
+  let perpsCache = {
     expiresAt: 0,
     payload: null
   };
@@ -84,6 +91,7 @@
   function clearCache() {
     memoryCache = { keyMarker: "", expiresAt: 0, payload: null };
     disputesCache = { keyMarker: "", expiresAt: 0, payload: null };
+    perpsCache = { expiresAt: 0, payload: null };
   }
 
   async function fetchWithRetry(fetchImpl, url, init) {
@@ -307,6 +315,64 @@
     }
   }
 
+  async function fetchPerpsFromSharp({ forceRefresh = false, fetchImpl = globalScope.fetch } = {}) {
+    const now = Date.now();
+    if (!forceRefresh && perpsCache.payload && perpsCache.expiresAt > now) {
+      return Object.assign({}, perpsCache.payload, { cached: true });
+    }
+
+    try {
+      const res = await fetchWithRetry(fetchImpl, PERPS_URL, {
+        method: "GET",
+        headers: {
+          "Accept": "application/json"
+        }
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        const errMsg = (errJson && errJson.error && errJson.error.message) || ("Sharp Perps API returned HTTP " + res.status);
+        if (perpsCache.payload) {
+          return Object.assign({}, perpsCache.payload, { cached: true, stale: true });
+        }
+        return {
+          ok: false,
+          upstreamStatus: res.status,
+          error: errMsg,
+          totalMarkets: 0,
+          stats: null,
+          markets: []
+        };
+      }
+      const data = await res.json();
+      const markets = Array.isArray(data && data.markets) ? data.markets : [];
+      const totalMarkets = Number.isFinite(Number(data && data.totalMarkets))
+        ? Number(data.totalMarkets)
+        : (data && data.stats && Number.isFinite(Number(data.stats.totalMarkets)) ? Number(data.stats.totalMarkets) : markets.length);
+      const normalized = {
+        ok: true,
+        cached: false,
+        stale: Boolean(data && data.stale),
+        fetchedAt: (data && data.fetchedAt) || new Date(now).toISOString(),
+        totalMarkets: totalMarkets,
+        stats: (data && data.stats) || null,
+        markets: markets
+      };
+      perpsCache = { expiresAt: now + PERPS_CACHE_TTL_MS, payload: normalized };
+      return normalized;
+    } catch (err) {
+      if (perpsCache.payload) {
+        return Object.assign({}, perpsCache.payload, { cached: true, stale: true });
+      }
+      return {
+        ok: false,
+        error: (err && err.message) ? err.message : "Network error contacting Sharp Perps API",
+        totalMarkets: 0,
+        stats: null,
+        markets: []
+      };
+    }
+  }
+
   async function handleMessage(message) {
     if (!message || typeof message !== "object") {
       return { ok: false, error: "Invalid message" };
@@ -316,6 +382,9 @@
     }
     if (message.type === "SHARP_GET_DISPUTES") {
       return fetchDisputesFromSharp({ forceRefresh: Boolean(message.forceRefresh) });
+    }
+    if (message.type === "SHARP_GET_PERPS") {
+      return fetchPerpsFromSharp({ forceRefresh: Boolean(message.forceRefresh) });
     }
     if (message.type === "SHARP_SET_PRO_KEY") {
       const cleanKey = String(message.key || "").trim();
@@ -358,12 +427,15 @@
       FREE_SIGNALS_URL,
       PRO_SIGNALS_URL,
       DISPUTES_URL,
+      PERPS_URL,
       CACHE_TTL_MS,
       DISPUTES_CACHE_TTL_MS,
+      PERPS_CACHE_TTL_MS,
       maskKey,
       clearCache,
       fetchSignalsFromSharp,
       fetchDisputesFromSharp,
+      fetchPerpsFromSharp,
       handleMessage
     };
   }

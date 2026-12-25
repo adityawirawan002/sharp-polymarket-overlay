@@ -3,7 +3,8 @@
 (function initSharpContent(globalScope) {
   const SHARP_URL = "https://sharp.monis.dpdns.org";
   const ORACLEWATCH_URL = SHARP_URL + "/#oraclewatch";
-  const COPY_WHALES_URL = SHARP_URL + "/?tab=copy";
+  const COPY_WHALES_URL = SHARP_URL + "/copy-whales";
+  const PERPS_URL = SHARP_URL + "/perps";
   const OVERLAY_ID = "sharp-polymarket-overlay";
 
   const STOP_WORDS = new Set([
@@ -464,7 +465,7 @@
     }
 
     const actionsRow = el(doc, "div", "sharp-actions-row");
-    const qtBtn = el(doc, "a", "sharp-action-btn sharp-action-qt", "⚡ Quick Trade (CLOB V2)");
+    const qtBtn = el(doc, "a", "sharp-action-btn sharp-action-qt sharp-action-span", "⚡ Quick Trade (CLOB V2 · 15/5 bps)");
     qtBtn.setAttribute("href", buildQuickTradeUrl(state.context, state.match));
     qtBtn.setAttribute("target", "_blank");
     qtBtn.setAttribute("rel", "noopener noreferrer");
@@ -475,6 +476,12 @@
     copyBtn.setAttribute("target", "_blank");
     copyBtn.setAttribute("rel", "noopener noreferrer");
     actionsRow.appendChild(copyBtn);
+
+    const perpsBtn = el(doc, "a", "sharp-action-btn sharp-action-perps", "📈 Perps (89)");
+    perpsBtn.setAttribute("href", PERPS_URL);
+    perpsBtn.setAttribute("target", "_blank");
+    perpsBtn.setAttribute("rel", "noopener noreferrer");
+    actionsRow.appendChild(perpsBtn);
     body.appendChild(actionsRow);
 
     const cta = el(
@@ -593,6 +600,7 @@
       SHARP_URL,
       ORACLEWATCH_URL,
       COPY_WHALES_URL,
+      PERPS_URL,
       buildQuickTradeUrl,
       normalizeSlug,
       tokenize,

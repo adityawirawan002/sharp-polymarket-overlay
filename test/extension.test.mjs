@@ -68,7 +68,7 @@ test("manifest.json is valid MV3 for Firefox AMO & Chrome with minimal permissio
   const manifest = JSON.parse(raw);
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.2.0");
+  assert.equal(manifest.version, "1.3.0");
   assert.equal(manifest.browser_specific_settings?.gecko?.id, "sharp-overlay@monis.dpdns.org");
   assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
   assert.deepEqual(manifest.browser_specific_settings?.gecko?.data_collection_permissions, {
@@ -569,7 +569,7 @@ function readZipEntries(zipBuf) {
 }
 
 // 6. Packaged Firefox AMO & Chrome MV3 .zip archive validation
-test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only runtime files, and have valid v1.2.0 manifests", async () => {
+test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only runtime files, and have valid v1.3.0 manifests", async () => {
   const expected = [
     "manifest.json",
     "background.js",
@@ -585,7 +585,7 @@ test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only run
   const ffEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-firefox.zip")));
   assert.deepEqual(Array.from(ffEntries.keys()), expected);
   const ffManifest = JSON.parse(ffEntries.get("manifest.json").toString("utf8"));
-  assert.equal(ffManifest.version, "1.2.0");
+  assert.equal(ffManifest.version, "1.3.0");
   assert.equal(ffManifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
   assert.deepEqual(ffManifest.browser_specific_settings?.gecko?.data_collection_permissions, { required: ["none"] });
   assert.deepEqual(ffManifest.background?.scripts, ["background.js"]);
@@ -593,14 +593,14 @@ test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only run
   const chromeEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-chrome.zip")));
   assert.deepEqual(Array.from(chromeEntries.keys()), expected);
   const chromeManifest = JSON.parse(chromeEntries.get("manifest.json").toString("utf8"));
-  assert.equal(chromeManifest.version, "1.2.0");
+  assert.equal(chromeManifest.version, "1.3.0");
   assert.equal(chromeManifest.background?.service_worker, "background.js");
   assert.equal(chromeManifest.background?.scripts, undefined);
   assert.equal(chromeManifest.browser_specific_settings, undefined);
 });
 
-// 7. v1.2.0 Quick Trade (CLOB V2) & Copy Whales overlay + popup action buttons
-test("v1.2.0 renders Quick Trade (CLOB V2) with ?slug= prefill and Copy Whales links safely", async () => {
+// 7. v1.3.0 Quick Trade (CLOB V2 · 15/5 bps), Copy Whales, & Perps (89) overlay + popup actions
+test("v1.3.0 renders Quick Trade (15/5 bps) with ?slug= prefill, Copy Whales, and Perps (89) links safely", async () => {
   assert.equal(
     contentApi.buildQuickTradeUrl({ isMarketPage: true, slug: "fed-rate-cut-december-2026" }, null),
     "https://sharp.monis.dpdns.org/?slug=fed-rate-cut-december-2026"
@@ -627,15 +627,117 @@ test("v1.2.0 renders Quick Trade (CLOB V2) with ?slug= prefill and Copy Whales l
     disputeMatch: { matched: false, dispute: null, matches: [] }
   });
   const links = collectNodes(rootEl).filter((n) => n.tagName === "A");
-  const qtLink = links.find((a) => a.textContent.includes("Quick Trade (CLOB V2)"));
+  const qtLink = links.find((a) => a.textContent.includes("Quick Trade") && a.textContent.includes("15/5 bps"));
   const copyLink = links.find((a) => a.textContent.includes("Copy Whales"));
-  assert.ok(qtLink, "overlay must render Quick Trade (CLOB V2) link");
+  const perpsLink = links.find((a) => a.textContent.includes("Perps (89)"));
+  assert.ok(qtLink, "overlay must render Quick Trade (15/5 bps) link");
   assert.equal(qtLink.getAttribute("href"), "https://sharp.monis.dpdns.org/?slug=us-election-winner");
   assert.ok(copyLink, "overlay must render Copy Whales link");
-  assert.equal(copyLink.getAttribute("href"), "https://sharp.monis.dpdns.org/?tab=copy");
+  assert.equal(copyLink.getAttribute("href"), "https://sharp.monis.dpdns.org/copy-whales");
+  assert.ok(perpsLink, "overlay must render Perps (89) link");
+  assert.equal(perpsLink.getAttribute("href"), "https://sharp.monis.dpdns.org/perps");
 
   const popupHtml = await readFile(join(root, "popup.html"), "utf8");
-  assert.match(popupHtml, /Quick Trade \(CLOB V2\)/);
+  assert.match(popupHtml, /Quick Trade \(CLOB V2 · 15\/5 bps\)/);
   assert.match(popupHtml, /Copy Whales/);
-  assert.match(popupHtml, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=copy/);
+  assert.match(popupHtml, /https:\/\/sharp\.monis\.dpdns\.org\/copy-whales/);
+  assert.match(popupHtml, /Perps \(89\)/);
+  assert.match(popupHtml, /https:\/\/sharp\.monis\.dpdns\.org\/perps/);
+  assert.match(popupHtml, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=perps/);
+});
+
+// 8. v1.3.0 Perps (89) background cache, pure-DOM popup rendering, XSS safety, and live API schema
+test("v1.3.0 Perps (89) fetcher caches cleanly, renders pure DOM cards with APR/OI/links, and matches live /api/perps", async () => {
+  assert.equal(bgApi.PERPS_URL, "https://sharp.monis.dpdns.org/api/perps?limit=12&sort=apr");
+  assert.equal(popupApi.safePerpUrl("H100-USD"), "https://sharp.monis.dpdns.org/perps/H100-USD");
+  assert.equal(popupApi.safePerpUrl("openai-usd"), "https://sharp.monis.dpdns.org/perps/OPENAI-USD");
+  assert.equal(popupApi.safePerpUrl("<script>alert(1)</script>"), "https://sharp.monis.dpdns.org/perps/SCRIPTALERT1SCRIPT");
+  assert.equal(popupApi.safePerpUrl(""), "https://sharp.monis.dpdns.org/perps");
+
+  // Pure DOM popup rendering test (zero innerHTML, XSS safe)
+  const doc = createMockDocument();
+  const container = doc.createElement("div");
+  const fixtureMarkets = [
+    {
+      symbol: "H100-USD",
+      category: "commodity",
+      markPrice: 2.65,
+      oiUsd: 45577.14,
+      fundingAprPct: -601.78,
+      maxLeverage: 3
+    },
+    {
+      symbol: "OPENAI-USD",
+      category: "pre_ipo",
+      markPrice: 295.4,
+      oiUsd: 1245000,
+      fundingAprPct: 48.2,
+      maxLeverage: 5
+    },
+    {
+      symbol: "BTC-USD",
+      category: "crypto",
+      markPrice: 88500,
+      oiUsd: 8524169.38,
+      fundingAprPct: 67.35,
+      maxLeverage: 20
+    }
+  ];
+  popupApi.renderPerps(container, fixtureMarkets, doc);
+  const nodes = collectNodes(container);
+  assert.equal(nodes.some((n) => n.tagName === "SCRIPT" || n.tagName === "IMG"), false);
+  const links = nodes.filter((n) => n.tagName === "A");
+  assert.equal(links.length, 3);
+  assert.equal(links[0].getAttribute("href"), "https://sharp.monis.dpdns.org/perps/H100-USD");
+  assert.equal(links[1].getAttribute("href"), "https://sharp.monis.dpdns.org/perps/OPENAI-USD");
+  assert.equal(links[2].getAttribute("href"), "https://sharp.monis.dpdns.org/perps/BTC-USD");
+  const texts = collectText(container).join(" | ");
+  assert.match(texts, /H100-USD/);
+  assert.match(texts, /-601\.8% APR/);
+  assert.match(texts, /OI \$45\.6K/);
+  assert.match(texts, /OPENAI-USD/);
+  assert.match(texts, /\+48\.2% APR/);
+  assert.match(texts, /BTC-USD/);
+  assert.match(texts, /OI \$8\.52M/);
+
+  // Background cache + stale fallback test
+  bgApi.clearCache();
+  let calls = 0;
+  const mockFetch = async (url) => {
+    calls += 1;
+    assert.equal(url, bgApi.PERPS_URL);
+    if (calls === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          totalMarkets: 89,
+          stats: { totalMarkets: 89, totalOiUsd: 35374889.98, topAbsAprSymbol: "H100-USD", topAbsAprPct: -601.78 },
+          markets: fixtureMarkets
+        })
+      };
+    }
+    return { ok: false, status: 503, json: async () => ({ error: { message: "upstream down" } }) };
+  };
+  const first = await bgApi.fetchPerpsFromSharp({ forceRefresh: true, fetchImpl: mockFetch });
+  assert.equal(first.ok, true);
+  assert.equal(first.cached, false);
+  assert.equal(first.totalMarkets, 89);
+  assert.equal(first.markets.length, 3);
+  const second = await bgApi.fetchPerpsFromSharp({ forceRefresh: false, fetchImpl: mockFetch });
+  assert.equal(second.cached, true);
+  assert.equal(calls, 1);
+  const staleFallback = await bgApi.fetchPerpsFromSharp({ forceRefresh: true, fetchImpl: mockFetch });
+  assert.equal(staleFallback.ok, true);
+  assert.equal(staleFallback.stale, true);
+  assert.equal(staleFallback.totalMarkets, 89);
+
+  // Live Sharp /api/perps endpoint compatibility check
+  bgApi.clearCache();
+  const live = await bgApi.fetchPerpsFromSharp({ forceRefresh: true, fetchImpl: globalThis.fetch });
+  assert.equal(live.ok, true, `live /api/perps failed: ${live.error}`);
+  assert.ok(live.totalMarkets >= 80, `expected >= 80 perps markets, got ${live.totalMarkets}`);
+  assert.ok(Array.isArray(live.markets) && live.markets.length > 0 && live.markets.length <= 12);
+  assert.ok(typeof live.markets[0].symbol === "string" && live.markets[0].symbol.length > 0);
 });

@@ -187,8 +187,8 @@
     .footer-cta:hover { background: var(--lime-hover); }
     .tabs {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
       padding: 4px;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -200,14 +200,15 @@
       background: transparent;
       color: var(--muted);
       border-radius: 6px;
-      padding: 6px 8px;
-      font-size: 12px;
+      padding: 6px 4px;
+      font-size: 11px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 4px;
+      white-space: nowrap;
     }
     .tab-btn:hover { color: var(--ink); }
     .tab-btn.active {
@@ -226,6 +227,10 @@
     .tab-count.uma {
       background: rgba(244, 63, 94, 0.18);
       color: #fda4af;
+    }
+    .tab-count.perps {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
     }
     .hidden { display: none !important; }
     .uma-summary {
@@ -290,10 +295,67 @@
       border-color: var(--disputed);
       color: #ffffff;
     }
+    .perps-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 290px;
+      overflow-y: auto;
+    }
+    .perp-item {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid #38bdf8;
+      border-radius: 8px;
+      padding: 8px 10px;
+      transition: border-color 140ms ease;
+    }
+    .perp-item:hover { border-color: var(--lime); }
+    .perp-sym {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .perp-cat {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      margin-left: 6px;
+    }
+    .perp-apr-pos { color: var(--lime); font-weight: 700; }
+    .perp-apr-neg { color: var(--sell); font-weight: 700; }
+    .perps-cta {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.12);
+      color: #7dd3fc;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .perps-cta:hover {
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
     .quick-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      gap: 7px;
+    }
+    .quick-action-btn.span-2 {
+      grid-column: 1 / -1;
     }
     .quick-action-btn {
       display: inline-flex;
@@ -336,16 +398,21 @@
   </header>
   <main>
     <div class="quick-actions" aria-label="Sharp CLOB V2 Quick Actions">
-      <a id="quick-trade-btn" class="quick-action-btn primary" href="https://sharp.monis.dpdns.org/" target="_blank" rel="noopener noreferrer">⚡ Quick Trade (CLOB V2)</a>
-      <a id="copy-whales-btn" class="quick-action-btn" href="https://sharp.monis.dpdns.org/?tab=copy" target="_blank" rel="noopener noreferrer">🐋 Copy Whales</a>
+      <a id="quick-trade-btn" class="quick-action-btn primary span-2" href="https://sharp.monis.dpdns.org/" target="_blank" rel="noopener noreferrer">⚡ Quick Trade (CLOB V2 · 15/5 bps)</a>
+      <a id="copy-whales-btn" class="quick-action-btn" href="https://sharp.monis.dpdns.org/copy-whales" target="_blank" rel="noopener noreferrer">🐋 Copy Whales</a>
+      <a id="perps-quick-btn" class="quick-action-btn" href="https://sharp.monis.dpdns.org/perps" target="_blank" rel="noopener noreferrer">📈 Perps (89)</a>
     </div>
     <nav class="tabs" role="tablist" aria-label="Sharp Feed Tabs">
       <button id="tab-whales" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-whales">
         <span>Whales</span>
         <span id="whales-count" class="tab-count">—</span>
       </button>
+      <button id="tab-perps" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-perps">
+        <span>Perps</span>
+        <span id="perps-count" class="tab-count perps">89</span>
+      </button>
       <button id="tab-oraclewatch" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-oraclewatch">
-        <span>OracleWatch UMA</span>
+        <span>UMA</span>
         <span id="uma-count" class="tab-count uma">—</span>
       </button>
     </nav>
@@ -354,6 +421,16 @@
       <div id="signals-list" class="signals-list">
         <div class="status">Loading live whale &amp; cluster signals...</div>
       </div>
+    </section>
+    <section id="panel-perps" class="hidden" role="tabpanel" aria-labelledby="tab-perps">
+      <h2 class="section-title">Polymarket Perps (89) — Top Funding APR &amp; OI</h2>
+      <div id="perps-summary" class="uma-summary hidden"></div>
+      <div id="perps-list" class="perps-list">
+        <div class="status">Loading live Polymarket Perps (89)...</div>
+      </div>
+      <a id="perps-cta" class="perps-cta" href="https://sharp.monis.dpdns.org/?tab=perps" target="_blank" rel="noopener noreferrer">
+        Explore All 89 Polymarket Perps on Sharp →
+      </a>
     </section>
     <section id="panel-oraclewatch" class="hidden" role="tabpanel" aria-labelledby="tab-oraclewatch">
       <h2 class="section-title">Active UMA Disputes &amp; 2h Challenge Windows</h2>

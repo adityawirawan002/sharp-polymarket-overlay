@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.0] - 2026-12-25
+### Added
+- **Perps (89) Live Tab in Popup**: Fetches live `https://sharp.monis.dpdns.org/api/perps?limit=12&sort=apr` (60s cache + stale-on-error fallback) and renders top Polymarket Perps (`OPENAI-USD`, `H100-USD`, `BTC-USD`, etc.) with live Funding APR, Open Interest (OI), Mark Price, and Max Leverage via pure DOM (`createElement`/`textContent`, zero `innerHTML`).
+- **1-Click Perps & Copy Whales Links**: Each perp card opens `https://sharp.monis.dpdns.org/perps/<SYMBOL>`, the Perps tab CTA opens `https://sharp.monis.dpdns.org/?tab=perps`, and both popup and `polymarket.com` overlay quick-actions link to **Quick Trade (CLOB V2 · 15/5 bps)**, **Copy Whales** (`https://sharp.monis.dpdns.org/copy-whales`), and **Perps (89)** (`https://sharp.monis.dpdns.org/perps`).
+- Zero additional permissions requested (retains minimal `storage` + `https://sharp.monis.dpdns.org/*` only).
+
 ## [1.2.0] - 2026-12-25
 ### Added
 - **⚡ Quick Trade (CLOB V2)** & **🐋 Copy Whales** 1-click action buttons in both the Polymarket page overlay and extension popup.

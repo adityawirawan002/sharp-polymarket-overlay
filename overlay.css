@@ -266,6 +266,10 @@
   width: 100%;
 }
 
+.sharp-action-span {
+  grid-column: 1 / -1;
+}
+
 .sharp-action-btn {
   display: inline-flex;
   align-items: center;
@@ -300,6 +304,18 @@
 .sharp-action-copy:hover {
   border-color: #a3e635;
   color: #a3e635 !important;
+}
+
+.sharp-action-perps {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc !important;
+}
+
+.sharp-action-perps:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #ffffff !important;
 }
 
 .sharp-note {
