@@ -290,6 +290,39 @@
       border-color: var(--disputed);
       color: #ffffff;
     }
+    .quick-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .quick-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      text-decoration: none;
+      padding: 8px 8px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .quick-action-btn.primary {
+      background: rgba(163, 230, 53, 0.15);
+      border-color: rgba(163, 230, 53, 0.5);
+      color: var(--lime);
+    }
+    .quick-action-btn.primary:hover {
+      background: rgba(163, 230, 53, 0.25);
+      border-color: var(--lime);
+    }
+    .quick-action-btn:hover {
+      border-color: var(--lime);
+      color: var(--lime);
+    }
   </style>
 </head>
 <body>
@@ -302,6 +335,10 @@
     <button id="refresh-btn" class="btn" type="button">Refresh</button>
   </header>
   <main>
+    <div class="quick-actions" aria-label="Sharp CLOB V2 Quick Actions">
+      <a id="quick-trade-btn" class="quick-action-btn primary" href="https://sharp.monis.dpdns.org/" target="_blank" rel="noopener noreferrer">⚡ Quick Trade (CLOB V2)</a>
+      <a id="copy-whales-btn" class="quick-action-btn" href="https://sharp.monis.dpdns.org/?tab=copy" target="_blank" rel="noopener noreferrer">🐋 Copy Whales</a>
+    </div>
     <nav class="tabs" role="tablist" aria-label="Sharp Feed Tabs">
       <button id="tab-whales" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-whales">
         <span>Whales</span>

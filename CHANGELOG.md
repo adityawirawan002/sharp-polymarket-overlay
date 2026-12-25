@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] - 2026-12-25
+### Added
+- **⚡ Quick Trade (CLOB V2)** & **🐋 Copy Whales** 1-click action buttons in both the Polymarket page overlay and extension popup.
+- Market pages automatically pre-fill `https://sharp.monis.dpdns.org/?slug=<market-slug>` for 1-click non-custodial CLOB V2 trading via Sharp.
+- Zero additional permissions requested (retains minimal `storage` + `https://sharp.monis.dpdns.org/*` only).
+
 ## [1.1.0] - 2026-12-15
 ### Added
 - **Sharp v2.1 OracleWatch UMA Support**:

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sharp — Polymarket Whale & Cluster Overlay",
   "short_name": "Sharp Overlay",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Live Polymarket whale trade, multi-wallet cluster radar & UMA OracleWatch dispute alerts powered by Sharp (sharp.monis.dpdns.org).",
   "homepage_url": "https://sharp.monis.dpdns.org",
   "permissions": [

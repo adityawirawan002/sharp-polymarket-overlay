@@ -3,6 +3,7 @@
 (function initSharpContent(globalScope) {
   const SHARP_URL = "https://sharp.monis.dpdns.org";
   const ORACLEWATCH_URL = SHARP_URL + "/#oraclewatch";
+  const COPY_WHALES_URL = SHARP_URL + "/?tab=copy";
   const OVERLAY_ID = "sharp-polymarket-overlay";
 
   const STOP_WORDS = new Set([
@@ -256,6 +257,15 @@
       .trim();
   }
 
+  function buildQuickTradeUrl(context, match) {
+    const rawSlug =
+      (context && context.isMarketPage && context.slug) ||
+      (match && match.signal && match.signal.slug) ||
+      "";
+    const slug = normalizeSlug(rawSlug);
+    return slug ? SHARP_URL + "/?slug=" + encodeURIComponent(slug) : SHARP_URL + "/";
+  }
+
   function el(doc, tag, className, text) {
     const node = doc.createElement(tag);
     if (className) node.className = className;
@@ -453,6 +463,20 @@
       body.appendChild(el(doc, "div", "sharp-note", state.proError));
     }
 
+    const actionsRow = el(doc, "div", "sharp-actions-row");
+    const qtBtn = el(doc, "a", "sharp-action-btn sharp-action-qt", "⚡ Quick Trade (CLOB V2)");
+    qtBtn.setAttribute("href", buildQuickTradeUrl(state.context, state.match));
+    qtBtn.setAttribute("target", "_blank");
+    qtBtn.setAttribute("rel", "noopener noreferrer");
+    actionsRow.appendChild(qtBtn);
+
+    const copyBtn = el(doc, "a", "sharp-action-btn sharp-action-copy", "🐋 Copy Whales");
+    copyBtn.setAttribute("href", COPY_WHALES_URL);
+    copyBtn.setAttribute("target", "_blank");
+    copyBtn.setAttribute("rel", "noopener noreferrer");
+    actionsRow.appendChild(copyBtn);
+    body.appendChild(actionsRow);
+
     const cta = el(
       doc,
       "a",
@@ -568,6 +592,8 @@
     module.exports = {
       SHARP_URL,
       ORACLEWATCH_URL,
+      COPY_WHALES_URL,
+      buildQuickTradeUrl,
       normalizeSlug,
       tokenize,
       extractMarketContext,

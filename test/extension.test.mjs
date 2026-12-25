@@ -68,7 +68,7 @@ test("manifest.json is valid MV3 for Firefox AMO & Chrome with minimal permissio
   const manifest = JSON.parse(raw);
 
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.2.0");
   assert.equal(manifest.browser_specific_settings?.gecko?.id, "sharp-overlay@monis.dpdns.org");
   assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
   assert.deepEqual(manifest.browser_specific_settings?.gecko?.data_collection_permissions, {
@@ -569,7 +569,7 @@ function readZipEntries(zipBuf) {
 }
 
 // 6. Packaged Firefox AMO & Chrome MV3 .zip archive validation
-test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only runtime files, and have valid v1.1.0 manifests", async () => {
+test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only runtime files, and have valid v1.2.0 manifests", async () => {
   const expected = [
     "manifest.json",
     "background.js",
@@ -585,7 +585,7 @@ test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only run
   const ffEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-firefox.zip")));
   assert.deepEqual(Array.from(ffEntries.keys()), expected);
   const ffManifest = JSON.parse(ffEntries.get("manifest.json").toString("utf8"));
-  assert.equal(ffManifest.version, "1.1.0");
+  assert.equal(ffManifest.version, "1.2.0");
   assert.equal(ffManifest.browser_specific_settings?.gecko?.strict_min_version, "109.0");
   assert.deepEqual(ffManifest.browser_specific_settings?.gecko?.data_collection_permissions, { required: ["none"] });
   assert.deepEqual(ffManifest.background?.scripts, ["background.js"]);
@@ -593,8 +593,49 @@ test("dist Firefox AMO & Chrome MV3 zips exist, are valid ZIPs, contain only run
   const chromeEntries = readZipEntries(await readFile(join(root, "dist/sharp-polymarket-overlay-chrome.zip")));
   assert.deepEqual(Array.from(chromeEntries.keys()), expected);
   const chromeManifest = JSON.parse(chromeEntries.get("manifest.json").toString("utf8"));
-  assert.equal(chromeManifest.version, "1.1.0");
+  assert.equal(chromeManifest.version, "1.2.0");
   assert.equal(chromeManifest.background?.service_worker, "background.js");
   assert.equal(chromeManifest.background?.scripts, undefined);
   assert.equal(chromeManifest.browser_specific_settings, undefined);
+});
+
+// 7. v1.2.0 Quick Trade (CLOB V2) & Copy Whales overlay + popup action buttons
+test("v1.2.0 renders Quick Trade (CLOB V2) with ?slug= prefill and Copy Whales links safely", async () => {
+  assert.equal(
+    contentApi.buildQuickTradeUrl({ isMarketPage: true, slug: "fed-rate-cut-december-2026" }, null),
+    "https://sharp.monis.dpdns.org/?slug=fed-rate-cut-december-2026"
+  );
+  assert.equal(
+    contentApi.buildQuickTradeUrl({ isMarketPage: false, slug: "" }, { signal: { slug: "btc-150k" } }),
+    "https://sharp.monis.dpdns.org/?slug=btc-150k"
+  );
+  assert.equal(
+    contentApi.buildQuickTradeUrl({ isMarketPage: false, slug: "" }, null),
+    "https://sharp.monis.dpdns.org/"
+  );
+
+  const doc = createMockDocument();
+  const rootEl = doc.createElement("div");
+  contentApi.renderOverlayContent(doc, rootEl, {
+    collapsed: false,
+    loading: false,
+    tier: "free",
+    signals: [],
+    disputes: [],
+    context: { isMarketPage: true, slug: "us-election-winner", title: "US Election Winner" },
+    match: { matched: false, signal: null },
+    disputeMatch: { matched: false, dispute: null, matches: [] }
+  });
+  const links = collectNodes(rootEl).filter((n) => n.tagName === "A");
+  const qtLink = links.find((a) => a.textContent.includes("Quick Trade (CLOB V2)"));
+  const copyLink = links.find((a) => a.textContent.includes("Copy Whales"));
+  assert.ok(qtLink, "overlay must render Quick Trade (CLOB V2) link");
+  assert.equal(qtLink.getAttribute("href"), "https://sharp.monis.dpdns.org/?slug=us-election-winner");
+  assert.ok(copyLink, "overlay must render Copy Whales link");
+  assert.equal(copyLink.getAttribute("href"), "https://sharp.monis.dpdns.org/?tab=copy");
+
+  const popupHtml = await readFile(join(root, "popup.html"), "utf8");
+  assert.match(popupHtml, /Quick Trade \(CLOB V2\)/);
+  assert.match(popupHtml, /Copy Whales/);
+  assert.match(popupHtml, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=copy/);
 });
